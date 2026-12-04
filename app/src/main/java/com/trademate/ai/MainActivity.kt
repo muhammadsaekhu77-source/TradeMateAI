@@ -74,40 +74,134 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   live = LiveQuote()
   var socket:WebSocket? = null
   if(cleanPair.endsWith("USDT") && cleanPair.length in 5..20) {
-   val stream = "${cleanPair.lowercase()}@ticker/${cleanPair.lowercase()}@markPrice@1s/${cleanPair.lowercase()}@kline_15m/${cleanPair.lowercase()}@kline_1h"
-   val request = Request.Builder().url("wss://fstream.binance.com/market/stream?streams=$stream").build()
-   candles15=emptyList(); candles1h=emptyList()
-   fun loadHistory(interval:String,setter:(List<Candle>)->Unit) {
-    val rq=Request.Builder().url("https://fapi.binance.com/fapi/v1/klines?symbol=$cleanPair&interval=$interval&limit=100").build()
-    liveClient.newCall(rq).enqueue(object:okhttp3.Callback {
-     override fun onFailure(call:okhttp3.Call,e:java.io.IOException) {}
-     override fun onResponse(call:okhttp3.Call,response:Response) { response.use { res -> try {
-      val arr=JSONArray(res.body?.string()?: "[]")
-      val rows=(0 until (arr.length()-1).coerceAtLeast(0)).map { i -> val x=arr.getJSONArray(i); Candle(x.getLong(0),x.getString(1).toDouble(),x.getString(2).toDouble(),x.getString(3).toDouble(),x.getString(4).toDouble(),x.getString(5).toDouble()) }
-      setter(rows)
-     } catch(_:Exception){} } }
+   val request = Request.Builder()
+    .url("wss://stream.bybit.com/v5/public/linear")
+    .build()
+
+candles15 = emptyList()
+candles1h = emptyList()
+
+fun loadHistory(interval: String, setter: (List<Candle>) -> Unit) {
+    val rq = Request.Builder()
+        .url("https://api.bybit.com/v5/market/kline?category=linear&symbol=$cleanPair&interval=$interval&limit=101")
+        .build()
+
+    liveClient.newCall(rq).enqueue(object : okhttp3.Callback {
+        override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+            live = live.copy(status = "Gagal memuat candle Bybit")
+        }
+
+        override fun onResponse(call: okhttp3.Call, response: Response) {
+            response.use { res ->
+                try {
+                    val root = JSONObject(res.body?.string() ?: "{}")
+                    val list = root.optJSONObject("result")?.optJSONArray("list") ?: JSONArray()
+
+                    val rows = (1 until list.length()).map { i ->
+                        val x = list.getJSONArray(i)
+                        Candle(
+                            x.getString(0).toLong(),
+                            x.getString(1).toDouble(),
+                            x.getString(2).toDouble(),
+                            x.getString(3).toDouble(),
+                            x.getString(4).toDouble(),
+                            x.getString(5).toDouble()
+                        )
+                    }.reversed()
+
+                    setter(rows)
+                } catch (_: Exception) {
+                    live = live.copy(status = "Format candle Bybit tidak dikenali")
+                }
+            }
+        }
     })
-   }
-   loadHistory("15m"){candles15=it}; loadHistory("1h"){candles1h=it}
-   socket = liveClient.newWebSocket(request, object:WebSocketListener(){
-    override fun onOpen(webSocket:WebSocket,response:Response){live=live.copy(status="Terhubung • Binance USDⓈ-M")}
-    override fun onMessage(webSocket:WebSocket,text:String){
-     try {
-      val root=JSONObject(text); val d=root.optJSONObject("data")?:root
-      when(d.optString("e")){
-       "24hrTicker" -> live=live.copy(last=d.optString("c",live.last),change=d.optString("P",live.change),eventTime=d.optLong("E").toString())
-       "markPriceUpdate" -> live=live.copy(mark=d.optString("p",live.mark),status="Terhubung • Binance USDⓈ-M",eventTime=d.optLong("E").toString())
-       "kline" -> { val k=d.optJSONObject("k"); if(k!=null&&k.optBoolean("x")) {
-        val q=Candle(k.optLong("t"),k.optString("o").toDoubleOrNull()?:0.0,k.optString("h").toDoubleOrNull()?:0.0,k.optString("l").toDoubleOrNull()?:0.0,k.optString("c").toDoubleOrNull()?:0.0,k.optString("v").toDoubleOrNull()?:0.0)
-        when(k.optString("i")){"15m"->candles15=(candles15.filterNot{it.time==q.time}+q).takeLast(200);"1h"->candles1h=(candles1h.filterNot{it.time==q.time}+q).takeLast(200)}
-       } }
-      }
-     }catch(_:Exception){}
+}
+
+loadHistory("15") { candles15 = it }
+loadHistory("60") { candles1h = it }
+
+socket = liveClient.newWebSocket(request, object : WebSocketListener() {
+
+    override fun onOpen(webSocket: WebSocket, response: Response) {
+        live = live.copy(status = "Terhubung • Bybit USDT Perpetual")
+
+        val topics = JSONArray()
+            .put("tickers.$cleanPair")
+            .put("kline.15.$cleanPair")
+            .put("kline.60.$cleanPair")
+
+        webSocket.send(
+            JSONObject()
+                .put("op", "subscribe")
+                .put("args", topics)
+                .toString()
+        )
     }
-    override fun onFailure(webSocket:WebSocket,t:Throwable,response:Response?){live=live.copy(status="Koneksi terputus: ${t.localizedMessage?:"coba lagi"}")}
-    override fun onClosed(webSocket:WebSocket,code:Int,reason:String){live=live.copy(status="Koneksi ditutup")}
-   })
-  } else live=LiveQuote(status="Masukkan simbol USDT Perpetual yang valid")
+
+    override fun onMessage(webSocket: WebSocket, text: String) {
+        try {
+            val root = JSONObject(text)
+            val topic = root.optString("topic")
+            val data = root.optJSONObject("data")
+
+            if (topic.startsWith("tickers.") && data != null) {
+                val pct = data.optString("price24hPcnt")
+                    .toDoubleOrNull()?.times(100)?.toString() ?: live.change
+
+                live = live.copy(
+                    last = data.optString("lastPrice", live.last),
+                    mark = data.optString("markPrice", live.mark),
+                    change = pct,
+                    status = "Terhubung • Bybit USDT Perpetual",
+                    eventTime = root.optLong("ts").toString()
+                )
+
+            } else if (topic.startsWith("kline.")) {
+                val arr = root.optJSONArray("data")
+
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val k = arr.getJSONObject(i)
+
+                        if (k.optBoolean("confirm")) {
+                            val q = Candle(
+                                k.optString("start").toLong(),
+                                k.optString("open").toDouble(),
+                                k.optString("high").toDouble(),
+                                k.optString("low").toDouble(),
+                                k.optString("close").toDouble(),
+                                k.optString("volume").toDouble()
+                            )
+
+                            if (topic.startsWith("kline.15.")) {
+                                candles15 = (candles15.filterNot { it.time == q.time } + q).takeLast(200)
+                            }
+
+                            if (topic.startsWith("kline.60.")) {
+                                candles1h = (candles1h.filterNot { it.time == q.time } + q).takeLast(200)
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onFailure(
+        webSocket: WebSocket,
+        t: Throwable,
+        response: Response?
+    ) {
+        live = live.copy(status = "Koneksi Bybit terputus")
+    }
+
+    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        live = live.copy(status = "Koneksi Bybit ditutup")
+    }
+})
+ } else live=LiveQuote(status="Masukkan simbol USDT Perpetual yang valid")
   onDispose { socket?.close(1000,"screen disposed") }
  }
  val c=capital.toDoubleOrNull()?:0.0; val l=lev.toDoubleOrNull()?:1.0
