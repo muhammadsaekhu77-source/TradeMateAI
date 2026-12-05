@@ -214,6 +214,40 @@ socket = liveClient.newWebSocket(request, object : WebSocketListener() {
   Text(tech.signal,color=if(tech.signal.startsWith("POTENSI"))Color(0xFF43D9A3) else yellow,fontWeight=FontWeight.Bold)
   Text("Breakout/pullback ditandai sebagai kandidat. Retest tetap perlu konfirmasi candle; scanner tidak menjamin sinyal benar.",color=muted,fontSize=10.sp)
   Text("Ini pemindai berbasis aturan teknikal, bukan model AI prediktif. Eksekusi tetap manual.",color=muted,fontSize=10.sp)
+Button(
+    onClick = {
+        val price = live.last.toDoubleOrNull()
+        val recent = candles15.takeLast(10)
+
+        if (price != null && recent.size >= 10) {
+            if (tech.signal.startsWith("POTENSI LONG")) {
+                val stop = recent.minOf { it.low }
+                val risk = price - stop
+                if (risk > 0) {
+                    side = "LONG"
+                    entry = price.toString()
+                    sl = stop.toString()
+                    tp = (price + risk * 2).toString()
+                }
+            } else if (tech.signal.startsWith("POTENSI SHORT")) {
+                val stop = recent.maxOf { it.high }
+                val risk = stop - price
+                if (risk > 0) {
+                    side = "SHORT"
+                    entry = price.toString()
+                    sl = stop.toString()
+                    tp = (price - risk * 2).toString()
+                }
+            }
+        }
+    },
+    enabled = tech.signal.startsWith("POTENSI") &&
+        live.last.toDoubleOrNull() != null &&
+        candles15.size >= 10,
+    modifier = Modifier.fillMaxWidth()
+) {
+    Text("Gunakan Sinyal Otomatis")
+}
  }}
  2->{Text("Kalkulator posisi",fontSize=19.sp,fontWeight=FontWeight.Bold);CardUI{Field("Modal (USDT)",capital){capital=it};Field("Leverage",lev){lev=it};Field("Risiko (%)",risk){risk=it};Field("Pair",pair){pair=it};Text("Arah");Row{FilterChip(side=="LONG",{side="LONG"},{Text("LONG")});Spacer(Modifier.width(8.dp));FilterChip(side=="SHORT",{side="SHORT"},{Text("SHORT")})};Field("Entry",entry){entry=it};Field("Stop loss",sl){sl=it};Field("Take profit",tp){tp=it}}
  CardUI{Text("Hasil perhitungan",fontWeight=FontWeight.Bold);BigMetric("Risiko maksimum","${"%.2f".format(riskUsd)} USDT");BigMetric("Nilai posisi / notional","${"%.2f".format(notional)} USDT");BigMetric("Estimasi margin","${"%.2f".format(margin)} USDT");BigMetric("Risk : Reward","1 : ${"%.2f".format(rr)}");Text(when{!valid->"Periksa arah Entry, SL, dan TP.";margin>c->"Margin melebihi modal.";rr<2->"RR di bawah 1:2, pertimbangkan skip.";else->"Angka valid secara matematis; tunggu konfirmasi chart."},color=yellow)}
