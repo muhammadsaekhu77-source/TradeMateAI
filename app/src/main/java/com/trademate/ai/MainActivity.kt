@@ -1,4 +1,7 @@
 package com.trademate.ai
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import android.os.Bundle
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 private val bg=Color(0xFF101827); private val panel=Color(0xFF1B2738)
 private val yellow=Color(0xFFFFD43B); private val muted=Color(0xFF9AA8BA)
@@ -72,7 +76,9 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
  val cleanPair = pair.uppercase().filter { it.isLetterOrDigit() }
  DisposableEffect(cleanPair) {
   live = LiveQuote()
-  var socket:WebSocket? = null
+var socket: WebSocket? = null
+var reconnectJob: kotlinx.coroutines.Job? = null
+  var disposed = false
   if(cleanPair.endsWith("USDT") && cleanPair.length in 5..20) {
 val stream = "${cleanPair.lowercase()}@ticker/${cleanPair.lowercase()}@markPrice@1s/${cleanPair.lowercase()}@kline_15m/${cleanPair.lowercase()}@kline_1h"
 val request = Request.Builder()
@@ -115,8 +121,24 @@ fun loadHistory(interval: String, setter: (List<Candle>) -> Unit) {
 loadHistory("15m") { candles15 = it }
 loadHistory("1h") { candles1h = it }
 
-socket = liveClient.newWebSocket(request, object : WebSocketListener() {
+
+lateinit var listener: WebSocketListener
+
+fun scheduleReconnect() {
+    if (!disposed && reconnectJob?.isActive != true) {
+        reconnectJob = CoroutineScope(Dispatchers.IO).launch {
+            delay(5000)
+            if (!disposed) {
+                socket = liveClient.newWebSocket(request, listener)
+            }
+        }
+    }
+}
+
+listener = object : WebSocketListener() {
     override fun onOpen(webSocket: WebSocket, response: Response) {
+        reconnectJob?.cancel()
+        reconnectJob = null
         live = live.copy(status = "Terhubung • Binance USDⓈ-M")
     }
 
@@ -168,15 +190,30 @@ socket = liveClient.newWebSocket(request, object : WebSocketListener() {
         t: Throwable,
         response: Response?
     ) {
-        live = live.copy(status = "Koneksi terputus: ${t.localizedMessage ?: "coba lagi"}")
+        live = live.copy(
+            status = "Koneksi terputus, mencoba menyambung ulang..."
+        )
+        scheduleReconnect()
     }
 
-    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-        live = live.copy(status = "Koneksi ditutup")
+    override fun onClosed(
+        webSocket: WebSocket,
+        code: Int,
+        reason: String
+    ) {
+        live = live.copy(status = "Koneksi terputus, mencoba menyambung ulang...")
+        scheduleReconnect()
     }
-})
+}
+
+socket = liveClient.newWebSocket(request, listener)
+
  } else live=LiveQuote(status="Masukkan simbol USDT Perpetual yang valid")
-  onDispose { socket?.close(1000,"screen disposed") }
+  onDispose {
+    disposed = true
+    reconnectJob?.cancel()
+    socket?.close(1000, "screen disposed")
+  }
  }
  val c=capital.toDoubleOrNull()?:0.0; val l=lev.toDoubleOrNull()?:1.0
  val r=risk.toDoubleOrNull()?:0.0; val e=entry.toDoubleOrNull()?:0.0
