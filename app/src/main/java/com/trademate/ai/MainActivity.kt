@@ -273,27 +273,33 @@ socket = liveClient.newWebSocket(request, listener)
   Text("Ini pemindai berbasis aturan teknikal, bukan model AI prediktif. Eksekusi tetap manual.",color=muted,fontSize=10.sp)
 Button(
     onClick = {
+        
         val price = live.last.toDoubleOrNull()
         val recent = candles15.takeLast(10)
+        val retest = tech.e25
 
-        if (price != null && recent.size >= 10) {
+        if (price != null && retest != null && recent.size >= 10) {
             if (tech.signal.startsWith("POTENSI LONG")) {
                 val stop = recent.minOf { it.low }
-                val risk = price - stop
-                if (risk > 0) {
+                val entryPrice = retest
+                val risk = entryPrice - stop
+
+                if (entryPrice <= price && risk > 0) {
                     side = "LONG"
-                    entry = price.toString()
+                    entry = entryPrice.toString()
                     sl = stop.toString()
-                    tp = (price + risk * 2).toString()
+                    tp = (entryPrice + risk * 2).toString()
                 }
             } else if (tech.signal.startsWith("POTENSI SHORT")) {
                 val stop = recent.maxOf { it.high }
-                val risk = stop - price
-                if (risk > 0) {
+                val entryPrice = retest
+                val risk = stop - entryPrice
+
+                if (entryPrice >= price && risk > 0) {
                     side = "SHORT"
-                    entry = price.toString()
+                    entry = entryPrice.toString()
                     sl = stop.toString()
-                    tp = (price - risk * 2).toString()
+                    tp = (entryPrice - risk * 2).toString()
                 }
             }
         }
