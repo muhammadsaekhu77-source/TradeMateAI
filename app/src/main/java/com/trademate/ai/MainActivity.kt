@@ -287,7 +287,27 @@ Button(
 }
  }}
  2->{Text("Kalkulator posisi",fontSize=19.sp,fontWeight=FontWeight.Bold);CardUI{Field("Modal (USDT)",capital){capital=it};Field("Leverage",lev){lev=it};Field("Risiko (%)",risk){risk=it};Field("Pair",pair){pair=it};Text("Arah");Row{FilterChip(side=="LONG",{side="LONG"},{Text("LONG")});Spacer(Modifier.width(8.dp));FilterChip(side=="SHORT",{side="SHORT"},{Text("SHORT")})};Field("Entry",entry){entry=it};Field("Stop loss",sl){sl=it};Field("Take profit",tp){tp=it}}
- CardUI{Text("Hasil perhitungan",fontWeight=FontWeight.Bold);BigMetric("Risiko maksimum","${"%.2f".format(riskUsd)} USDT");BigMetric("Nilai posisi / notional","${"%.2f".format(notional)} USDT");BigMetric("Estimasi margin","${"%.2f".format(margin)} USDT");BigMetric("Risk : Reward","1 : ${"%.2f".format(rr)}");Text(when{!valid->"Periksa arah Entry, SL, dan TP.";margin>c->"Margin melebihi modal.";rr<2->"RR di bawah 1:2, pertimbangkan skip.";else->"Angka valid secara matematis; tunggu konfirmasi chart."},color=yellow)}
+ Column {
+    Row {
+        listOf("BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT").forEach { coin ->
+            FilterChip(
+                selected = pair == coin,
+                onClick = { pair = coin },
+                label = { Text(coin.removeSuffix("USDT")) }
+            )
+        }
+    }
+    Row {
+        listOf("XRPUSDT","DOGEUSDT","WLFIUSDT").forEach { coin ->
+            FilterChip(
+                selected = pair == coin,
+                onClick = { pair = coin },
+                label = { Text(coin.removeSuffix("USDT")) }
+            )
+        }
+    }
+ }
+  CardUI{Text("Hasil perhitungan",fontWeight=FontWeight.Bold);BigMetric("Risiko maksimum","${"%.2f".format(riskUsd)} USDT");BigMetric("Nilai posisi / notional","${"%.2f".format(notional)} USDT");BigMetric("Estimasi margin","${"%.2f".format(margin)} USDT");BigMetric("Risk : Reward","1 : ${"%.2f".format(rr)}");Text(when{!valid->"Periksa arah Entry, SL, dan TP.";margin>c->"Margin melebihi modal.";rr<2->"RR di bawah 1:2, pertimbangkan skip.";else->"Angka valid secara matematis; tunggu konfirmasi chart."},color=yellow)}
  Button(onClick={if(trades<(max.toIntOrNull()?:5))trades++},enabled=trades<(max.toIntOrNull()?:5),modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=yellow,contentColor=bg)){Text("Tandai transaksi digunakan")}}
  3->{Text("Trading Journal",fontSize=19.sp,fontWeight=FontWeight.Bold);CardUI{Text(if(journal)"Jurnal aktif" else "Jurnal nonaktif");Text("Catatan transaksi belum disimpan permanen di prototipe ini.",color=muted)}}
  4->{Text("Pengaturan sistem",fontSize=19.sp,fontWeight=FontWeight.Bold);CardUI{Field("Modal default",capital){capital=it};Field("Leverage",lev){lev=it};Field("Risiko per trade (%)",risk){risk=it};Field("Maks transaksi per hari",max){max=it};Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Trading Journal");Switch(journal,{journal=it})};Button(onClick={trades=0}){Text("Reset penghitung harian")}}
