@@ -74,8 +74,9 @@ class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:
   live = LiveQuote()
   var socket:WebSocket? = null
   if(cleanPair.endsWith("USDT") && cleanPair.length in 5..20) {
-   val request = Request.Builder()
-    .url("wss://stream.bybit.com/v5/public/linear")
+val stream = "${cleanPair.lowercase()}@ticker/${cleanPair.lowercase()}@markPrice@1s/${cleanPair.lowercase()}@kline_15m/${cleanPair.lowercase()}@kline_1h"
+val request = Request.Builder()
+    .url("wss://fstream.binance.com/market/stream?streams=$stream")
     .build()
 
 candles15 = emptyList()
@@ -83,110 +84,83 @@ candles1h = emptyList()
 
 fun loadHistory(interval: String, setter: (List<Candle>) -> Unit) {
     val rq = Request.Builder()
-        .url("https://api.bybit.com/v5/market/kline?category=linear&symbol=$cleanPair&interval=$interval&limit=101")
+        .url("https://fapi.binance.com/fapi/v1/klines?symbol=$cleanPair&interval=$interval&limit=100")
         .build()
 
     liveClient.newCall(rq).enqueue(object : okhttp3.Callback {
-        override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
-            live = live.copy(status = "Gagal memuat candle Bybit")
-        }
+        override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {}
 
         override fun onResponse(call: okhttp3.Call, response: Response) {
             response.use { res ->
                 try {
-                    val root = JSONObject(res.body?.string() ?: "{}")
-                    val list = root.optJSONObject("result")?.optJSONArray("list") ?: JSONArray()
-
-                    val rows = (1 until list.length()).map { i ->
-                        val x = list.getJSONArray(i)
+                    val arr = JSONArray(res.body?.string() ?: "[]")
+                    val rows = (0 until (arr.length() - 1).coerceAtLeast(0)).map { i ->
+                        val x = arr.getJSONArray(i)
                         Candle(
-                            x.getString(0).toLong(),
+                            x.getLong(0),
                             x.getString(1).toDouble(),
                             x.getString(2).toDouble(),
                             x.getString(3).toDouble(),
                             x.getString(4).toDouble(),
                             x.getString(5).toDouble()
                         )
-                    }.reversed()
-
+                    }
                     setter(rows)
-                } catch (_: Exception) {
-                    live = live.copy(status = "Format candle Bybit tidak dikenali")
-                }
+                } catch (_: Exception) {}
             }
         }
     })
 }
 
-loadHistory("15") { candles15 = it }
-loadHistory("60") { candles1h = it }
+loadHistory("15m") { candles15 = it }
+loadHistory("1h") { candles1h = it }
 
 socket = liveClient.newWebSocket(request, object : WebSocketListener() {
-
     override fun onOpen(webSocket: WebSocket, response: Response) {
-        live = live.copy(status = "Terhubung • Bybit USDT Perpetual")
-
-        val topics = JSONArray()
-            .put("tickers.$cleanPair")
-            .put("kline.15.$cleanPair")
-            .put("kline.60.$cleanPair")
-
-        webSocket.send(
-            JSONObject()
-                .put("op", "subscribe")
-                .put("args", topics)
-                .toString()
-        )
+        live = live.copy(status = "Terhubung • Binance USDⓈ-M")
     }
 
     override fun onMessage(webSocket: WebSocket, text: String) {
         try {
             val root = JSONObject(text)
-            val topic = root.optString("topic")
-            val data = root.optJSONObject("data")
+            val d = root.optJSONObject("data") ?: root
 
-            if (topic.startsWith("tickers.") && data != null) {
-                val pct = data.optString("price24hPcnt")
-                    .toDoubleOrNull()?.times(100)?.toString() ?: live.change
-
-                live = live.copy(
-                    last = data.optString("lastPrice", live.last),
-                    mark = data.optString("markPrice", live.mark),
-                    change = pct,
-                    status = "Terhubung • Bybit USDT Perpetual",
-                    eventTime = root.optLong("ts").toString()
+            when (d.optString("e")) {
+                "24hrTicker" -> live = live.copy(
+                    last = d.optString("c", live.last),
+                    change = d.optString("P", live.change),
+                    eventTime = d.optLong("E").toString()
                 )
 
-            } else if (topic.startsWith("kline.")) {
-                val arr = root.optJSONArray("data")
+                "markPriceUpdate" -> live = live.copy(
+                    mark = d.optString("p", live.mark),
+                    status = "Terhubung • Binance USDⓈ-M",
+                    eventTime = d.optLong("E").toString()
+                )
 
-                if (arr != null) {
-                    for (i in 0 until arr.length()) {
-                        val k = arr.getJSONObject(i)
+                "kline" -> {
+                    val k = d.optJSONObject("k")
+                    if (k != null && k.optBoolean("x")) {
+                        val q = Candle(
+                            k.optLong("t"),
+                            k.optString("o").toDoubleOrNull() ?: 0.0,
+                            k.optString("h").toDoubleOrNull() ?: 0.0,
+                            k.optString("l").toDoubleOrNull() ?: 0.0,
+                            k.optString("c").toDoubleOrNull() ?: 0.0,
+                            k.optString("v").toDoubleOrNull() ?: 0.0
+                        )
 
-                        if (k.optBoolean("confirm")) {
-                            val q = Candle(
-                                k.optString("start").toLong(),
-                                k.optString("open").toDouble(),
-                                k.optString("high").toDouble(),
-                                k.optString("low").toDouble(),
-                                k.optString("close").toDouble(),
-                                k.optString("volume").toDouble()
-                            )
+                        when (k.optString("i")) {
+                            "15m" -> candles15 =
+                                (candles15.filterNot { it.time == q.time } + q).takeLast(200)
 
-                            if (topic.startsWith("kline.15.")) {
-                                candles15 = (candles15.filterNot { it.time == q.time } + q).takeLast(200)
-                            }
-
-                            if (topic.startsWith("kline.60.")) {
-                                candles1h = (candles1h.filterNot { it.time == q.time } + q).takeLast(200)
-                            }
+                            "1h" -> candles1h =
+                                (candles1h.filterNot { it.time == q.time } + q).takeLast(200)
                         }
                     }
                 }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
     }
 
     override fun onFailure(
@@ -194,11 +168,11 @@ socket = liveClient.newWebSocket(request, object : WebSocketListener() {
         t: Throwable,
         response: Response?
     ) {
-        live = live.copy(status = "Koneksi Bybit terputus")
+        live = live.copy(status = "Koneksi terputus: ${t.localizedMessage ?: "coba lagi"}")
     }
 
     override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-        live = live.copy(status = "Koneksi Bybit ditutup")
+        live = live.copy(status = "Koneksi ditutup")
     }
 })
  } else live=LiveQuote(status="Masukkan simbol USDT Perpetual yang valid")
@@ -221,7 +195,7 @@ socket = liveClient.newWebSocket(request, object : WebSocketListener() {
  Spacer(Modifier.height(16.dp))
  when(tab){
  0->{CardUI{Text("Modal trading",color=muted);Text("$capital USDT",fontSize=30.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.height(8.dp));Text("Risiko per transaksi: ${"%.2f".format(riskUsd)} USDT");Text("Leverage: ${l}x");Text("Intraday • Manual execution")}
- CardUI{Text("BYBIT FUTURES • LIVE",fontWeight=FontWeight.Bold);Text(cleanPair,color=yellow,fontSize=18.sp,fontWeight=FontWeight.Bold);Text(live.status,color=if(live.status.startsWith("Terhubung"))Color(0xFF43D9A3) else yellow,fontSize=11.sp);Spacer(Modifier.height(8.dp));BigMetric("Last price",live.last);BigMetric("Mark price",live.mark);Text("Perubahan 24 jam: ${live.change}%",color=muted);Text("Harga diperbarui dari stream publik Bybit. Bukan sinyal entry.",color=muted,fontSize=10.sp)}
+ CardUI{Text("BINANCE FUTURES • LIVE",fontWeight=FontWeight.Bold);Text(cleanPair,color=yellow,fontSize=18.sp,fontWeight=FontWeight.Bold);Text(live.status,color=if(live.status.startsWith("Terhubung"))Color(0xFF43D9A3) else yellow,fontSize=11.sp);Spacer(Modifier.height(8.dp));BigMetric("Last price",live.last);BigMetric("Mark price",live.mark);Text("Perubahan 24 jam: ${live.change}%",color=muted);Text("Harga diperbarui dari stream publik Binance. Bukan sinyal entry.",color=muted,fontSize=10.sp)}
  CardUI{Text("Aturan hari ini",fontWeight=FontWeight.Bold);Text("Transaksi: $trades / ${max.toIntOrNull()?:5}");Text("Risiko: $risk% per transaksi");Text("Trading Journal: ${if(journal)"Aktif" else "Nonaktif"}")}
  CardUI{Text("Checklist sebelum entry",fontWeight=FontWeight.Bold);Text("□ Cek tren TF 1H\n□ Cari setup TF 15m\n□ Tunggu pullback/retest dan candle konfirmasi\n□ Hitung ukuran posisi dari jarak SL\n□ Pastikan risk-reward minimal 1:2")}
  Text("Tidak ada harga live atau order otomatis. Verifikasi semua level pada exchange.",color=muted,fontSize=11.sp)}
@@ -246,7 +220,7 @@ socket = liveClient.newWebSocket(request, object : WebSocketListener() {
  Button(onClick={if(trades<(max.toIntOrNull()?:5))trades++},enabled=trades<(max.toIntOrNull()?:5),modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=yellow,contentColor=bg)){Text("Tandai transaksi digunakan")}}
  3->{Text("Trading Journal",fontSize=19.sp,fontWeight=FontWeight.Bold);CardUI{Text(if(journal)"Jurnal aktif" else "Jurnal nonaktif");Text("Catatan transaksi belum disimpan permanen di prototipe ini.",color=muted)}}
  4->{Text("Pengaturan sistem",fontSize=19.sp,fontWeight=FontWeight.Bold);CardUI{Field("Modal default",capital){capital=it};Field("Leverage",lev){lev=it};Field("Risiko per trade (%)",risk){risk=it};Field("Maks transaksi per hari",max){max=it};Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Trading Journal");Switch(journal,{journal=it})};Button(onClick={trades=0}){Text("Reset penghitung harian")}}
- CardUI{Text("Koneksi Bybit",fontWeight=FontWeight.Bold);Text("Menggunakan WebSocket publik Binance USDⓈ-M Futures untuk ticker 24 jam dan mark price. Tidak memerlukan API Key. Koneksi aktif saat aplikasi terbuka; belum ada eksekusi order, analisis indikator otomatis, atau jurnal permanen. Kalkulator belum memasukkan fee, funding, slippage, maintenance margin, atau minimum notional.",color=muted,fontSize=12.sp)}}
+ CardUI{Text("Koneksi Binance",fontWeight=FontWeight.Bold);Text("Menggunakan WebSocket publik Binance USDⓈ-M Futures untuk ticker 24 jam dan mark price. Tidak memerlukan API Key. Koneksi aktif saat aplikasi terbuka; belum ada eksekusi order, analisis indikator otomatis, atau jurnal permanen. Kalkulator belum memasukkan fee, funding, slippage, maintenance margin, atau minimum notional.",color=muted,fontSize=12.sp)}}
  }
  }
  }}
