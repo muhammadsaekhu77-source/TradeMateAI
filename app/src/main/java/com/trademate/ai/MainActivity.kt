@@ -237,7 +237,27 @@ socket = liveClient.newWebSocket(request, listener)
  CardUI{Text("Checklist sebelum entry",fontWeight=FontWeight.Bold);Text("□ Cek tren TF 1H\n□ Cari setup TF 15m\n□ Tunggu pullback/retest dan candle konfirmasi\n□ Hitung ukuran posisi dari jarak SL\n□ Pastikan risk-reward minimal 1:2")}
  Text("Tidak ada harga live atau order otomatis. Verifikasi semua level pada exchange.",color=muted,fontSize=11.sp)}
  1->{Text("Rencana analisis",fontSize=19.sp,fontWeight=FontWeight.Bold);CardUI{Field("Pair",pair){pair=it};Text("Arah posisi");Row{FilterChip(side=="LONG",{side="LONG"},{Text("LONG")});Spacer(Modifier.width(8.dp));FilterChip(side=="SHORT",{side="SHORT"},{Text("SHORT")})};Field("Entry",entry){entry=it};Field("Stop loss",sl){sl=it};Field("Take profit",tp){tp=it}}
- CardUI{Text("Harga live ${cleanPair}: ${live.last} • Mark: ${live.mark}",color=yellow);Text("Alur analisis",fontWeight=FontWeight.Bold);Text("TF 1H untuk arah tren. TF 15m untuk mencari pullback ke support/resistance atau EMA. Tunggu candle konfirmasi. Hindari mengejar candle pump.",color=muted)}
+ Column {
+    Row {
+        listOf("BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT").forEach { coin ->
+            FilterChip(
+                selected = pair == coin,
+                onClick = { pair = coin },
+                label = { Text(coin.removeSuffix("USDT")) }
+            )
+        }
+    }
+    Row {
+        listOf("XRPUSDT","DOGEUSDT","WLFIUSDT").forEach { coin ->
+            FilterChip(
+                selected = pair == coin,
+                onClick = { pair = coin },
+                label = { Text(coin.removeSuffix("USDT")) }
+            )
+        }
+    }
+ }
+  CardUI{Text("Harga live ${cleanPair}: ${live.last} • Mark: ${live.mark}",color=yellow);Text("Alur analisis",fontWeight=FontWeight.Bold);Text("TF 1H untuk arah tren. TF 15m untuk mencari pullback ke support/resistance atau EMA. Tunggu candle konfirmasi. Hindari mengejar candle pump.",color=muted)}
  CardUI{
   Text("AI TECHNICAL SCANNER • RULE-BASED",fontWeight=FontWeight.Bold)
   Text("Histori candle: 15m ${candles15.size} • 1H ${candles1h.size}",color=muted,fontSize=10.sp)
