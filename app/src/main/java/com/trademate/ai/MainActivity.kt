@@ -33,11 +33,28 @@ private val bg=Color(0xFF101827); private val panel=Color(0xFF1B2738)
 private val yellow=Color(0xFFFFD43B); private val muted=Color(0xFF9AA8BA)
 data class LiveQuote(val status:String="Menghubungkan…", val last:String="—", val mark:String="—", val change:String="—", val eventTime:String="")
 data class Candle(val time:Long,val open:Double,val high:Double,val low:Double,val close:Double,val volume:Double)
-data class Indicators(val e7:Double?,val e25:Double?,val e50:Double?,val rsi:Double?,val volume:Double?,val avgVolume:Double?,val support:Double?,val resistance:Double?,val trend:String,val setup:String,val signal:String)
+data class Indicators(val e7:Double?,val e25:Double?,val e50:Double?,val rsi:Double?,val volume:Double?,val avgVolume:Double?,val support:Double?,val resistance:Double?,val macd:Double?,
+val macdSignal:Double?,val trend:String,val setup:String,val signal:String)
 private fun calcEma(v:List<Double>,n:Int):Double? { if(v.size<n)return null; val k=2.0/(n+1); var x=v.take(n).average(); for(a in v.drop(n))x=a*k+x*(1-k); return x }
 private fun calcRsi(v:List<Double>,n:Int=14):Double? { if(v.size<n+1)return null; val d=v.zipWithNext{a,b->b-a}; var g=d.take(n).filter{it>0}.sum()/n; var l=d.take(n).filter{it<0}.sum().let{kotlin.math.abs(it)}/n; for(a in d.drop(n)){g=(g*(n-1)+maxOf(a,0.0))/n;l=(l*(n-1)+maxOf(-a,0.0))/n}; if(l==0.0)return 100.0; return 100.0-100.0/(1.0+g/l) }
+private fun calcMacd(v:List<Double>):Pair<Double,Double>? {
+    if(v.size<34)return null
+    val macdLine=mutableListOf<Double>()
+    for(i in 25 until v.size) {
+        val part=v.take(i+1)
+        val e12=calcEma(part,12) ?: continue
+        val e26=calcEma(part,26) ?: continue
+        macdLine.add(e12-e26)
+    }
+    val line=macdLine.lastOrNull() ?: return null
+    val signal=calcEma(macdLine,9) ?: return null
+    return Pair(line,signal)
+}
 private fun scan(c:List<Candle>,higher:String):Indicators {
  val v=c.map{it.close}; val vols=c.map{it.volume}; val a=calcEma(v,7); val b=calcEma(v,25); val d=calcEma(v,50); val r=calcRsi(v)
+val macdData=calcMacd(v)
+val macd=macdData?.first
+val macdSignal=macdData?.second
  val trend=when{a!=null&&b!=null&&d!=null&&a>b&&b>d->"Bullish";a!=null&&b!=null&&d!=null&&a<b&&b<d->"Bearish";else->"Campuran/data belum cukup"}
  val last=c.lastOrNull(); val prior=c.dropLast(1).takeLast(20)
  val breakoutUp=last!=null&&prior.size>=10&&last.close>prior.maxOf{it.high}
@@ -58,8 +75,26 @@ private fun scan(c:List<Candle>,higher:String):Indicators {
  val volOk=avg!=null&&last!=null&&last.volume>avg
  val near=last!=null&&b!=null&&kotlin.math.abs(last.close-b)/b<0.006
  val setup=when{bullishRetest->"Kandidat retest bullish: level breakout diuji dan candle bertahan";bearishRetest->"Kandidat retest bearish: level breakdown diuji dan candle tertahan";breakoutUp&&volOk->"Breakout bullish + volume meningkat";breakoutDown&&volOk->"Breakdown bearish + volume meningkat";near&&trend=="Bullish"->"Kandidat pullback ke EMA25 — tunggu candle bullish";near&&trend=="Bearish"->"Kandidat pullback ke EMA25 — tunggu candle bearish";else->"Belum ada breakout/pullback/retest yang terdeteksi"}
- val signal=when{trend=="Bullish"&&higher=="Bullish"&&r!=null&&r in 40.0..68.0&&volOk->"POTENSI LONG — tunggu retest/konfirmasi";trend=="Bearish"&&higher=="Bearish"&&r!=null&&r in 32.0..60.0&&volOk->"POTENSI SHORT — tunggu retest/konfirmasi";else->"WAIT — konfirmasi belum lengkap"}
- return Indicators(a,b,d,r,last?.volume,avg,if(c.size>=20)c.takeLast(20).minOf{it.low}else null,if(c.size>=20)c.takeLast(20).maxOf{it.high}else null,trend,setup,signal)
+ val signal=when{
+    trend=="Bullish" && higher=="Bullish" &&
+    r!=null && r in 40.0..68.0 &&
+    macd!=null && macdSignal!=null && macd>macdSignal && volOk ->
+        "POTENSI LONG — konfirmasi RSI, MACD, volume"
+
+    trend=="Bearish" && higher=="Bearish" &&
+    r!=null && r in 32.0..60.0 &&
+    macd!=null && macdSignal!=null && macd<macdSignal && volOk ->
+        "POTENSI SHORT — konfirmasi RSI, MACD, volume"
+
+    else -> "WAIT — konfirmasi belum lengkap"
+ }
+ return Indicators(
+    a,b,d,r,
+    last?.volume,avg,
+    if(c.size>=20)c.takeLast(20).minOf{it.low}else null,
+    if(c.size>=20)c.takeLast(20).maxOf{it.high}else null,
+    macd,macdSignal,trend,setup,signal
+)
 }
 private val liveClient = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{App()}}}
