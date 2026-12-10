@@ -34,7 +34,7 @@ private val yellow=Color(0xFFFFD43B); private val muted=Color(0xFF9AA8BA)
 data class LiveQuote(val status:String="Menghubungkan…", val last:String="—", val mark:String="—", val change:String="—", val eventTime:String="")
 data class Candle(val time:Long,val open:Double,val high:Double,val low:Double,val close:Double,val volume:Double)
 data class Indicators(val e7:Double?,val e25:Double?,val e50:Double?,val rsi:Double?,val volume:Double?,val avgVolume:Double?,val support:Double?,val resistance:Double?,val macd:Double?,
-val macdSignal:Double?,val trend:String,val setup:String,val signal:String)
+val macdSignal:Double?,val adx:double?,val trend:String,val setup:String,val signal:String)
 private fun calcEma(v:List<Double>,n:Int):Double? { if(v.size<n)return null; val k=2.0/(n+1); var x=v.take(n).average(); for(a in v.drop(n))x=a*k+x*(1-k); return x }
 private fun calcRsi(v:List<Double>,n:Int=14):Double? { if(v.size<n+1)return null; val d=v.zipWithNext{a,b->b-a}; var g=d.take(n).filter{it>0}.sum()/n; var l=d.take(n).filter{it<0}.sum().let{kotlin.math.abs(it)}/n; for(a in d.drop(n)){g=(g*(n-1)+maxOf(a,0.0))/n;l=(l*(n-1)+maxOf(-a,0.0))/n}; if(l==0.0)return 100.0; return 100.0-100.0/(1.0+g/l) }
 private fun calcMacd(v:List<Double>):Pair<Double,Double>? {
@@ -50,12 +50,59 @@ private fun calcMacd(v:List<Double>):Pair<Double,Double>? {
     val signal=calcEma(macdLine,9) ?: return null
     return Pair(line,signal)
 }
+private fun calcAdx(c:List<Candle>,n:Int=14):Double? {
+    if(c.size<2*n+1)return null
+    val tr=mutableListOf<Double>()
+    val plus=mutableListOf<Double>()
+    val minus=mutableListOf<Double>()
+
+    for(i in 1 until c.size) {
+        val up=c[i].high-c[i-1].high
+        val down=c[i-1].low-c[i].low
+        tr.add(maxOf(
+            c[i].high-c[i].low,
+            kotlin.math.abs(c[i].high-c[i-1].close),
+            kotlin.math.abs(c[i].low-c[i-1].close)
+        ))
+        plus.add(if(up>down&&up>0)up else 0.0)
+        minus.add(if(down>up&&down>0)down else 0.0)
+    }
+
+    var ts=tr.take(n).sum()
+    var ps=plus.take(n).sum()
+    var ms=minus.take(n).sum()
+    val dx=mutableListOf<Double>()
+
+    fun addDx() {
+        if(ts<=0)return
+        val pdi=100*ps/ts
+        val mdi=100*ms/ts
+        val total=pdi+mdi
+        dx.add(if(total==0.0)0.0 else 100*kotlin.math.abs(pdi-mdi)/total)
+    }
+
+    addDx()
+    for(i in n until tr.size) {
+        ts=ts-ts/n+tr[i]
+        ps=ps-ps/n+plus[i]
+        ms=ms-ms/n+minus[i]
+        addDx()
+    }
+
+    if(dx.size<n)return null
+    var adx=dx.take(n).average()
+    for(x in dx.drop(n)) {
+        adx=(adx*(n-1)+x)/n
+    }
+    return adx
+}
 private fun scan(c:List<Candle>,higher:String):Indicators {
  val v=c.map{it.close}; val vols=c.map{it.volume}; val a=calcEma(v,7); val b=calcEma(v,25); val d=calcEma(v,50); val r=calcRsi(v)
 val macdData=calcMacd(v)
 val macd=macdData?.first
 val macdSignal=macdData?.second
- val trend=when{a!=null&&b!=null&&d!=null&&a>b&&b>d->"Bullish";a!=null&&b!=null&&d!=null&&a<b&&b<d->"Bearish";else->"Campuran/data belum cukup"}
+ val adx=calcAdx(c)
+    val trend=when{a!=null&&b!=null&&d!=null&&a>b&&b>d->"Bullish";a!=null&&b!=null&&d!=null&&a<b&&b<d->"Bearish";else->"Campuran/data belum cukup"}
  val last=c.lastOrNull(); val prior=c.dropLast(1).takeLast(20)
  val breakoutUp=last!=null&&prior.size>=10&&last.close>prior.maxOf{it.high}
  val breakoutDown=last!=null&&prior.size>=10&&last.close<prior.minOf{it.low}
