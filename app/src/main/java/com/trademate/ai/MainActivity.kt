@@ -34,7 +34,7 @@ private val yellow=Color(0xFFFFD43B); private val muted=Color(0xFF9AA8BA)
 data class LiveQuote(val status:String="Menghubungkan…", val last:String="—", val mark:String="—", val change:String="—", val eventTime:String="")
 data class Candle(val time:Long,val open:Double,val high:Double,val low:Double,val close:Double,val volume:Double)
 data class Indicators(val e7:Double?,val e25:Double?,val e50:Double?,val rsi:Double?,val volume:Double?,val avgVolume:Double?,val support:Double?,val resistance:Double?,val macd:Double?,
-val macdSignal:Double?,val adx:double?,val trend:String,val setup:String,val signal:String)
+val macdSignal:Double?,val adx:Double?,val trend:String,val setup:String,val signal:String)
 private fun calcEma(v:List<Double>,n:Int):Double? { if(v.size<n)return null; val k=2.0/(n+1); var x=v.take(n).average(); for(a in v.drop(n))x=a*k+x*(1-k); return x }
 private fun calcRsi(v:List<Double>,n:Int=14):Double? { if(v.size<n+1)return null; val d=v.zipWithNext{a,b->b-a}; var g=d.take(n).filter{it>0}.sum()/n; var l=d.take(n).filter{it<0}.sum().let{kotlin.math.abs(it)}/n; for(a in d.drop(n)){g=(g*(n-1)+maxOf(a,0.0))/n;l=(l*(n-1)+maxOf(-a,0.0))/n}; if(l==0.0)return 100.0; return 100.0-100.0/(1.0+g/l) }
 private fun calcMacd(v:List<Double>):Pair<Double,Double>? {
@@ -140,7 +140,7 @@ val macdSignal=macdData?.second
     last?.volume,avg,
     if(c.size>=20)c.takeLast(20).minOf{it.low}else null,
     if(c.size>=20)c.takeLast(20).maxOf{it.high}else null,
-    macd,macdSignal,trend,setup,signal
+    macd,macdSignal,adx,trend,setup,signal
 )
 }
 private val liveClient = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).build()
